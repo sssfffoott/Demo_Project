@@ -1,49 +1,30 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
+from db import getConnection
+from typing import Literal
 
 router = APIRouter(prefix="/products", tags=["products"])
 
-products = [
-    {
-        "name": "Молоко 3.2%",
-        "count": 10,
-        "price": 102
-    },
-    {
-        "name": "Молоко 2.5%",
-        "count": 13,
-        "price": 91
-    },
-    {
-        "name": "Сыр Сливочный 35%",
-        "count": 43,
-        "price": 298
-    },
-    {
-        "name": "Сыр плавленный с грибами",
-        "count": 10,
-        "price": 165
-    },
-    {
-        "name": "Сыр чечил",
-        "count": 12,
-        "price": 100
-    },
-    {
-        "name": "Сметана 10%",
-        "count": 30,
-        "price": 120
-    },
-    {
-        "name": "Сметана 20%",
-        "count": 2,
-        "price": 150
-    }
-]
-
 # Получить список всех продуктов
 @router.get("/")
-async def get_products():
-    return {
-        "products": products,
-        "total": len(products)
-    }
+async def get_products(field: Literal["name", "price"]=Query("name"), 
+                       order: Literal["asc", "desc"]=Query("asc")):
+    return getData(field, order)
+
+
+def getData(field: str, order: str):
+    conn = getConnection()
+    try:
+        cursor = conn.cursor(as_dict=True)
+        cursor.execute(f"""
+            select p.image, p.name, category.name as 'category', p.price, 
+            p.description, producer.name as 'producer', supplier.name as 'supplier',
+            units.value, p.amount, p.discount
+            from products p
+            join units on units.id = p.unit_id
+            join supplier on supplier.id = p.supplier_id
+            join producer on producer.id = p.producer_id
+            join category on category.id = p.category_id
+            order by {field} {order.upper()}""")
+        return cursor.fetchall()
+    finally:
+        conn.close()

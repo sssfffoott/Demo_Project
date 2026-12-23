@@ -15,3 +15,37 @@
 6. Проведите тестирование с помощью инструмента POSTMAN. Отправьте GET-запрос с разными способами сортировки. Сделайте скриншоты обоих запросов.
 7. Запушьте код в отдельную ветку гитхаб репозитория, который был создан для прошлого домашнего задания. Откройте пулл-реквест, вложите в него скриншоты из пункта 4 и 5.
 8. В ответ на задание приложите ссылку на созданный пулл-реквест.
+
+//pip install pymssql python-dotenv
+
+-- 1. Создание Login на уровне сервера
+USE [master];
+GO
+CREATE LOGIN [your_login] WITH PASSWORD = 'YourPassword123!';
+GO
+
+-- 2. Создание User в целевой базе данных и связывание с Login
+USE [your_database];
+GO
+CREATE USER [your_login] FOR LOGIN [your_login];
+GO
+
+-- Доступы к чтению и записи
+ALTER ROLE [db_datareader] ADD MEMBER [your_login];
+ALTER ROLE [db_datawriter] ADD MEMBER [your_login];
+
+-- Задание 2
+Эндпоинты для: гостя и авторизованного пользователя
+1. Просмотр товаров в каталоге GET /products
+2. Авторизация (гость) POST /auth
+
+-- Задание 4
+Эндпоинты для менеджера и администратора
+1. Просмотр товаров в каталоге GET /products + сортировка, фильтрация, поиск
+2. Просмотр заказов GET /orders
+3. Создание заказа POST /orders
+4. Изменени заказа UPDATE /orders
+5. Удаление заказа DELETE /orders
+6. Создание товара POST /products
+7. Изменени товара UPDATE /products
+8. Удаление товара DELETE /products
