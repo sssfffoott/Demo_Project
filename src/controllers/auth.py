@@ -1,72 +1,84 @@
-from fastapi import APIRouter
-from passlib.context import CryptContext
-
-from db import getConnection
-from pydantic import BaseModel
-from jose import jwt
 from datetime import datetime, timedelta
 
-router = APIRouter(prefix="/auth", tags=["auth"])
+from fastapi import APIRouter, HTTPException
+from jose import jwt
+from passlib.context import CryptContext
+from pydantic import BaseModel
 
+from db import query
+
+router = APIRouter(prefix="/api/auth", tags=["auth"])
 cont = CryptContext(schemes=["bcrypt"], deprecated="auto")
+SECRET = "random_string"
 
-class TokenRequest(BaseModel):
-  token: str
 
 class LoginRequest(BaseModel):
-  login: str
-  password: str
+    login: str
+    password: str
 
-class LoginResponse(BaseModel):
-  surname: str
-  name: str
-  patronymic: str
-  token: str
 
-@router.post("/", response_model=LoginResponse)
+class TokenRequest(BaseModel):
+    token: str
+
+
+def _decode_nvarchar(val) -> str:
+    if val is None:
+        return ""
+    if isinstance(val, (bytes, bytearray)):
+        return val.decode("utf-16-le", errors="replace").rstrip("\x00")
+    return str(val)
+
+
+def create_token(login: str):
+    exp = datetime.utcnow() + timedelta(minutes=60)
+    return jwt.encode({"sub": login, "exp": exp}, SECRET, "HS256")
+
+
+def get_role(token: str | None):
+    if not token:
+        return None
+    try:
+        login = jwt.decode(token, SECRET, algorithms=["HS256"]).get("sub")
+        row = query("SELECT role_id FROM users WHERE login = %s", (login,), "one")
+        return row["role_id"] if row else None
+    except Exception:
+        return None
+
+
+def require_role(token: str | None, roles: tuple[int, ...]):
+    if get_role(token) not in roles:
+        raise HTTPException(status_code=403, detail="Недостаточно прав")
+
+
+@router.post("/")
 async def login(body: LoginRequest):
-  return checkPass(body) 
+    user = query(
+        """
+        SELECT
+            id,
+            role_id,
+            login,
+            pass,
+            CAST(surname AS VARBINARY(MAX)) AS surname_bin,
+            CAST(name AS VARBINARY(MAX)) AS name_bin,
+            CAST(patronymic AS VARBINARY(MAX)) AS patronymic_bin
+        FROM users
+        WHERE login = %s
+        """,
+        (body.login,),
+        "one",
+    )
+    if not user or not cont.verify(body.password, user["pass"]):
+        raise HTTPException(status_code=401, detail="Неверный логин или пароль")
+    return {
+        "surname": _decode_nvarchar(user["surname_bin"]),
+        "name": _decode_nvarchar(user["name_bin"]),
+        "patronymic": _decode_nvarchar(user["patronymic_bin"]),
+        "token": create_token(user["login"]),
+        "role": user["role_id"],
+    }
+
 
 @router.post("/checkToken")
-async def cToken(body: TokenRequest):
-  return checkToken(body.token) 
-
-def checkPass(body: LoginRequest):
-  conn = getConnection()
-  try:
-    cursor = conn.cursor(as_dict=True)
-    cursor.execute(f"select login, pass, surname, name, patronymic from users where login = %s", body.login)
-    user = cursor.fetchone()
-    if cont.verify(body.password, user["pass"]):
-      return LoginResponse(
-        surname=user["surname"], 
-        name=user["name"], 
-        patronymic=user["patronymic"],
-        token=createToken(user["login"])
-      )
-  finally:
-    conn.close()
-
-def createToken(login: str):
-  expired = datetime.utcnow() + timedelta(minutes=60)
-  body = {"sub": login, "exp": expired}
-  return jwt.encode(body, "random_string" ,"HS256")
-
-def checkToken(token: str):
-  payload = jwt.decode(token=token, key="random_string", algorithms="HS256")
-  login = payload.get("sub")
-  conn = getConnection()
-  try:
-    cursor = conn.cursor(as_dict=True)
-    cursor.execute(f"""
-    select login, roles.name 
-    from users 
-    join roles on roles.id=users.role_id 
-    where login = %s
-    """, login)
-    return cursor.fetchone()
-  finally:
-    conn.close()
-
-
-
+async def check_token(body: TokenRequest):
+    return {"role_id": get_role(body.token)}
